@@ -36,10 +36,13 @@ class TacticalMappingHUD {
         const originX = w / 2;
         const originY = h - 65;
 
-        // Vehicle current pose in world
-        const vx = telemetry.x || 0;
-        const vz = telemetry.z || 0;
-        const vHeading = telemetry.heading || 0; // Front body heading in world
+        // Vehicle current pose in world: telemetry.x/z is front axle, telemetry.thetaF is front body heading
+        const vHeading = (telemetry.thetaF !== undefined ? telemetry.thetaF : telemetry.heading) || 0;
+        const tx = telemetry.x || 0;
+        const tz = telemetry.z || 0;
+        // Align radar (0,0) with central articulation hitch pin matching vehicle.js
+        const vx = tx - vehicle.config.Lf * Math.cos(vHeading);
+        const vz = tz - vehicle.config.Lf * Math.sin(vHeading);
 
         // 2. Technical Monochrome Radar / Range Grid
         ctx.strokeStyle = '#181e26';
@@ -123,31 +126,33 @@ class TacticalMappingHUD {
         // 5. Render Fixed Ego Vehicle Footprint & Active Bounding Border Box
         const m = vehicle.config.safetyMargin;
         const boxW = (vehicle.config.bodyWidth + 2 * m) * this.scale;
-        const boxL = (vehicle.config.Lf + vehicle.config.bucketReach + vehicle.config.Lr + vehicle.config.rearOverhang + 2 * m) * this.scale;
+        const frontLen = (vehicle.config.Lf + vehicle.config.bucketReach + m) * this.scale;
+        const rearLen = (vehicle.config.Lr + vehicle.config.rearOverhang + m) * this.scale;
+        const boxL = frontLen + rearLen;
 
         ctx.save();
         ctx.translate(originX, originY);
 
-        // Draw Imaginary Bounding Border Box
+        // Draw Imaginary Bounding Border Box matching 3D OBB around hitch pivot (0,0)
         ctx.strokeStyle = telemetry.clearanceWarning ? '#d97706' : '#94a3b8';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(-boxW / 2, -boxL * 0.65, boxW, boxL);
+        ctx.strokeRect(-boxW / 2, -frontLen, boxW, boxL);
 
         // Reticle Corner Accents
         const cLen = 6;
         ctx.strokeStyle = '#ffffff';
         ctx.beginPath();
-        ctx.moveTo(-boxW/2, -boxL*0.65 + cLen); ctx.lineTo(-boxW/2, -boxL*0.65); ctx.lineTo(-boxW/2 + cLen, -boxL*0.65);
-        ctx.moveTo(boxW/2, -boxL*0.65 + cLen); ctx.lineTo(boxW/2, -boxL*0.65); ctx.lineTo(boxW/2 - cLen, -boxL*0.65);
+        ctx.moveTo(-boxW/2, -frontLen + cLen); ctx.lineTo(-boxW/2, -frontLen); ctx.lineTo(-boxW/2 + cLen, -frontLen);
+        ctx.moveTo(boxW/2, -frontLen + cLen); ctx.lineTo(boxW/2, -frontLen); ctx.lineTo(boxW/2 - cLen, -frontLen);
         ctx.stroke();
 
         // Vehicle Chassis
         ctx.fillStyle = '#1e242d';
-        ctx.fillRect(-boxW * 0.38, -boxL * 0.55, boxW * 0.76, boxL * 0.85);
+        ctx.fillRect(-boxW * 0.38, -frontLen * 0.85, boxW * 0.76, boxL * 0.82);
 
         // Bucket Front Edge
         ctx.fillStyle = '#475569';
-        ctx.fillRect(-boxW * 0.44, -boxL * 0.62, boxW * 0.88, boxL * 0.12);
+        ctx.fillRect(-boxW * 0.44, -frontLen * 0.95, boxW * 0.88, boxL * 0.12);
 
         // Central Articulation Pivot Dot
         ctx.fillStyle = '#cbd5e1';
@@ -158,23 +163,27 @@ class TacticalMappingHUD {
         ctx.restore();
 
         // 6. Header Overlays
-        ctx.fillStyle = '#94a3b8';
+        ctx.save();
         ctx.font = '9px monospace';
-        ctx.fillText("EGO-CENTRIC RADAR (BASE_LINK)", 8, 16);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText("EGO RADAR", 8, 16);
         ctx.fillText(`CLEARANCE: ${telemetry.nearestObstacle ? telemetry.nearestObstacle.toFixed(2) + 'm' : 'NOMINAL'}`, 8, 28);
 
         // Show Gear & Coal Detection Index
+        ctx.textAlign = 'right';
         const gearText = telemetry.gear || "FORWARD";
         ctx.fillStyle = gearText.includes("REVERSE") ? '#f59e0b' : '#38bdf8';
-        ctx.fillText(`GEAR: ${gearText}`, w - 110, 16);
+        ctx.fillText(`GEAR: ${gearText}`, w - 8, 16);
 
         if (telemetry.coalDetected) {
             ctx.fillStyle = '#10b981';
-            ctx.fillText(`COAL: ${telemetry.coalConfidence}% MATCH`, w - 110, 28);
+            ctx.fillText(`COAL: ${telemetry.coalConfidence}% MATCH`, w - 8, 28);
         } else {
             ctx.fillStyle = '#64748b';
-            ctx.fillText(`COAL: SEARCHING`, w - 110, 28);
+            ctx.fillText(`COAL: SEARCHING`, w - 8, 28);
         }
+        ctx.restore();
 
         // 7. Memory SLAM Map Status Footer
         if (telemetry.shortestPathFound) {
