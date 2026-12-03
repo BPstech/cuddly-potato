@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autonomous Underground Mining Tool Control System</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="js/three.min.js"></script>
+    <script src="js/OrbitControls.js"></script>
+    <script src="js/GLTFLoader.js"></script>
+</head>
+<body>
+
+    <!-- Master Navigation Bar -->
+    <header id="top-navbar">
+        <div class="brand-section">
+            <span class="system-title">AUTONOMOUS UNDERGROUND DRIFT NAVIGATION</span>
+            <span class="system-tag">ISO 21815 / SAE J1939</span>
+        </div>
+        <nav class="tab-nav-group">
+            <button id="tab-sim-btn" class="nav-tab-btn active">
+                <span>TACTICAL 3D SIMULATION</span>
+            </button>
+            <button id="tab-hw-btn" class="nav-tab-btn">
+                <span>LIVE DATAFLOW & HARDWARE BUS</span>
+            </button>
+        </nav>
+    </header>
+
+    <!-- VIEW 1: TACTICAL 3D SIMULATION -->
+    <main id="simulation-view" class="view-container">
+        <div id="canvas-container"></div>
+
+        <!-- Camera Legend -->
+        <div id="camera-legend">
+            VIEW: 3RD-PERSON BIRD'S-EYE TRACKING (ELEVATION: 58°)
+        </div>
+
+        <!-- Left HUD: Telemetry & Continuous Operational Status -->
+        <aside id="telemetry-panel" class="hud-panel">
+            <div class="panel-header">
+                <span class="panel-title">TELEMETRY & STATUS</span>
+                <span class="panel-indicator">FREQ: 50 Hz</span>
+            </div>
+
+            <div class="telem-list">
+                <div class="telem-row">
+                    <span class="telem-label">Vehicle Frame</span>
+                    <span class="telem-data">SMART-LHD (ARTICULATED)</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Mission Cycle</span>
+                    <span id="circuit-count-val" class="telem-data">CYCLE #1 (EXPLORING)</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Transmission Gear</span>
+                    <span id="gear-val" class="telem-data" style="color:#38bdf8; font-weight:700;">FORWARD (1ST)</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Operational Phase</span>
+                    <span id="mission-phase-val" class="telem-data" style="font-size:0.72rem; color:#94a3b8;">EXPLORING_FORWARD</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Coal Seam Optical Scanner</span>
+                    <span id="coal-scan-val" class="telem-data" style="font-size:0.72rem;">HOST ROCK (ALBEDO: 0.32)</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Continuous Run Time</span>
+                    <span id="cycle-time-val" class="telem-data">00m 00s</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Longitudinal Speed</span>
+                    <span id="speed-val" class="telem-data">0.00 m/s</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Articulation Angle (γ)</span>
+                    <span id="gamma-val" class="telem-data">0.0°</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Path Deviation (ey)</span>
+                    <span id="crosstrack-val" class="telem-data">0.000 m</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Bounding Box Clearance</span>
+                    <span id="box-clearance-val" class="telem-data">> 3.0 m</span>
+                </div>
+                <div class="telem-row" style="margin-top: 4px;">
+                    <span class="telem-label">Boundary Safety Envelope</span>
+                    <span id="box-status-val" class="status-pill safe">CORRIDOR CLEAR</span>
+                </div>
+                <div class="telem-row" style="margin-top: 8px; border-top: 1px solid #1e293b; padding-top: 6px;">
+                    <span class="telem-label">Memory SLAM Graph</span>
+                    <span id="mem-nodes-val" class="telem-data" style="color:#06b6d4; font-weight:700;">1 NODES LOGGED</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Explored Distance</span>
+                    <span id="mem-explored-val" class="telem-data">0.0 m</span>
+                </div>
+                <div class="telem-row">
+                    <span class="telem-label">Shortest Return Path</span>
+                    <span id="mem-shortest-val" class="telem-data" style="color:#10b981; font-weight:700;">EXPLORING...</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Camera View Angle & Zoom Adjustment Toolbar -->
+        <aside id="camera-controls-toolbar" class="hud-panel">
+            <div class="cam-bar-row">
+                <span class="cam-bar-label">VIEW PRESETS:</span>
+                <button id="cam-preset-bird" class="cam-preset-btn active">BIRD'S-EYE (58°)</button>
+                <button id="cam-preset-top" class="cam-preset-btn">TOP-DOWN (90°)</button>
+                <button id="cam-preset-close" class="cam-preset-btn">CLOSE-UP</button>
+                <button id="cam-preset-chase" class="cam-preset-btn">CHASE CAM</button>
+            </div>
+            <div class="cam-bar-row" style="margin-top: 8px;">
+                <span class="cam-bar-label">ZOOM:</span>
+                <button id="btn-zoom-in" class="zoom-btn" title="Zoom In">➕</button>
+                <button id="btn-zoom-out" class="zoom-btn" title="Zoom Out">➖</button>
+                <span id="zoom-indicator" class="zoom-text">DIST: 9.5m</span>
+                <span class="cam-hint">(Mouse Wheel: Zoom | Left Click Drag: Orbit | Right Click: Pan)</span>
+            </div>
+        </aside>
+
+        <!-- Right HUD 1: Monochromatic Tactical Mapping Canvas (Ego-Centric Frame) -->
+        <aside id="mapping-popup" class="hud-panel">
+            <canvas id="tactical-mapping-canvas" width="230" height="175"></canvas>
+        </aside>
+
+        <!-- Right HUD 2: SLAM Topological Mind Map (Allocentric Memory Graph) -->
+        <aside id="mind-map-popup" class="hud-panel">
+            <div class="panel-header" style="margin-bottom: 6px; padding-bottom: 4px;">
+                <span class="panel-title">MIND MAP: SLAM GRAPH</span>
+                <span id="mind-map-badge" class="panel-indicator" style="color:#06b6d4;">LIVE MEMORY</span>
+            </div>
+            <canvas id="mind-map-canvas" width="230" height="175"></canvas>
+            <div class="mind-map-legend">
+                <span class="legend-tag tag-explored"><span class="dot-explored"></span> EXPLORED</span>
+                <span class="legend-tag tag-rejected"><span class="dot-rejected"></span> REJECTED (X)</span>
+                <span class="legend-tag tag-shortest"><span class="dot-shortest"></span> SHORTEST PATH</span>
+            </div>
+        </aside>
+
+        <!-- Bottom HUD: Industrial Tactical Control Console -->
+        <footer id="control-console" class="hud-panel">
+            <button id="btn-play-pause" class="tactical-btn">⏸ Pause</button>
+            <button id="btn-restart" class="tactical-btn">🔄 Randomize Obstacles & Restart Loop</button>
+            <button id="btn-stop" class="tactical-btn danger">⏹ Stop</button>
+        </footer>
+    </main>
+
+    <!-- VIEW 2: REAL-TIME DATAFLOW & HARDWARE BUS MONITOR (NO THEORETICAL TEXT) -->
+    <main id="hardware-view" class="view-container">
+        <div class="flow-dashboard-container">
+            
+            <!-- SECTION 1: CODE-TO-CODE DATA PIPELINE -->
+            <div class="flow-card">
+                <div class="flow-card-header">
+                    <h3>1. REAL-TIME CODE-TO-CODE DATA PIPELINE (INPUTS & OUTPUTS)</h3>
+                    <span class="live-pulse-badge">● STREAMING 50 Hz</span>
+                </div>
+
+                <div class="flow-nodes-grid">
+                    <!-- Node 1: Perception -->
+                    <div class="flow-node">
+                        <div class="node-title">MODULE 1: PERCEPTION ENGINE (C++)</div>
+                        <div class="io-block">
+                            <span class="io-tag input">INPUT</span>
+                            <div class="io-detail">UDP Pointcloud [32x48 rays], IMU Gyro [ωz]</div>
+                        </div>
+                        <div class="io-block">
+                            <span class="io-tag output">OUTPUT (LIVE)</span>
+                            <div class="live-data-row">Wall Clearance: <span id="flow-perc-clearance" class="val-mono">3.00 m</span></div>
+                            <div class="live-data-row">Rays Processed: <span id="flow-perc-rays" class="val-mono">48 / 48 rays</span></div>
+                            <div class="live-data-row">Repulsion Vector: <span id="flow-perc-repulse" class="val-mono">[0.00, 0.00]</span></div>
+                        </div>
+                    </div>
+
+                    <div class="flow-arrow">&rarr;</div>
+
+                    <!-- Node 2: Planner -->
+                    <div class="flow-node">
+                        <div class="node-title">MODULE 2: MEMORY SLAM & GRAPH PLANNER (PYTHON)</div>
+                        <div class="io-block">
+                            <span class="io-tag input">INPUT</span>
+                            <div class="io-detail">Odometry Stream, Feature Landmarks, Memory Graph Buffer</div>
+                        </div>
+                        <div class="io-block">
+                            <span class="io-tag output">OUTPUT (LIVE)</span>
+                            <div class="live-data-row">Memory Map Topology: <span id="flow-plan-mem" class="val-mono">1 nodes / 0 edges</span></div>
+                            <div class="live-data-row">Path Offset ey: <span id="flow-plan-ey" class="val-mono">0.000 m</span></div>
+                            <div class="live-data-row">Shortest Return Path: <span id="flow-plan-shortest" class="val-mono">EXPLORING...</span></div>
+                        </div>
+                    </div>
+
+                    <div class="flow-arrow">&rarr;</div>
+
+                    <!-- Node 3: Controller -->
+                    <div class="flow-node">
+                        <div class="node-title">MODULE 3: RECEDING MPC CONTROLLER</div>
+                        <div class="io-block">
+                            <span class="io-tag input">INPUT</span>
+                            <div class="io-detail">Lookahead Horizon 2.4m, OBB Margin 0.65m</div>
+                        </div>
+                        <div class="io-block">
+                            <span class="io-tag output">OUTPUT (LIVE)</span>
+                            <div class="live-data-row">Velocity Cmd v_cmd: <span id="flow-mpc-vcmd" class="val-mono">1.35 m/s</span></div>
+                            <div class="live-data-row">Hydraulic Slew γ̇: <span id="flow-mpc-gdot" class="val-mono">0.000 rad/s</span></div>
+                            <div class="live-data-row">PDCV Valve Duty: <span id="flow-mpc-duty" class="val-mono">0%</span></div>
+                        </div>
+                    </div>
+
+                    <div class="flow-arrow">&rarr;</div>
+
+                    <!-- Node 4: Safety BT -->
+                    <div class="flow-node">
+                        <div class="node-title">MODULE 4: SAFETY BEHAVIOR TREE</div>
+                        <div class="io-block">
+                            <span class="io-tag input">INPUT</span>
+                            <div class="io-detail">ISO 13849 Interlocks, Proximity Buffer &lt; 0.15m</div>
+                        </div>
+                        <div class="io-block">
+                            <span class="io-tag output">OUTPUT (LIVE)</span>
+                            <div class="live-data-row">Executive State: <span id="flow-bt-state" class="val-mono" style="color:#38bdf8;">HAULING</span></div>
+                            <div class="live-data-row">Heartbeat Status: <span id="flow-bt-heartbeat" class="val-mono">50 Hz NOMINAL</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION 2: PHYSICAL HARDWARE BUS & SIGNAL FLOW -->
+            <div class="flow-card">
+                <div class="flow-card-header">
+                    <h3>2. PHYSICAL HARDWARE BUS & ELECTRICAL/HYDRAULIC SIGNAL FLOW</h3>
+                    <span class="live-pulse-badge">● HARDWARE INTERFACE</span>
+                </div>
+
+                <div class="hw-signal-grid">
+                    <!-- Unit 1: LiDAR -> Jetson -->
+                    <div class="hw-signal-card">
+                        <div class="hw-bus-label">PERCEPTION BUS</div>
+                        <div class="hw-node-name">3D LiDAR &rarr; NVIDIA Jetson Orin Nano</div>
+                        <div class="hw-signal-type">100BASE-T1 Ethernet (UDP Port 7502)</div>
+                        <div class="live-data-row" style="margin-top:6px;">Stream: <span id="hw-eth-pkts" class="val-mono">0 pkts | 1280 B | 20 Hz</span></div>
+                    </div>
+
+                    <!-- Unit 2: Jetson -> PLC -->
+                    <div class="hw-signal-card">
+                        <div class="hw-bus-label">CONTROLLER CAN BUS</div>
+                        <div class="hw-node-name">Jetson Orin &rarr; IFM / Parker Safety PLC</div>
+                        <div class="hw-signal-type">ISO 11898-2 CAN0 (SAE J1939 @ 250 kbps)</div>
+                        <div class="live-data-row" style="margin-top:6px;">Status: <span id="hw-can-baud" class="val-mono">CAN0 250 kbps | Load: 38%</span></div>
+                    </div>
+
+                    <!-- Unit 3: PLC -> Hydraulic Valve -->
+                    <div class="hw-signal-card">
+                        <div class="hw-bus-label">VALVE ACTUATION (PWM)</div>
+                        <div class="hw-node-name">Safety PLC &rarr; Danfoss PVG32 Solenoids</div>
+                        <div class="hw-signal-type">Proportional PWM Current Loop (0 - 1000 mA)</div>
+                        <div class="live-data-row" style="margin-top:6px;">Coil A: <span id="hw-coil-a" class="val-mono">200 mA</span> | Coil B: <span id="hw-coil-b" class="val-mono">200 mA</span></div>
+                        <div class="live-data-row">Spool Displacement: <span id="hw-spool-stroke" class="val-mono">0.00 mm</span></div>
+                    </div>
+
+                    <!-- Unit 4: Hydraulics -> Steering Cylinders -->
+                    <div class="hw-signal-card">
+                        <div class="hw-bus-label">FLUID POWER DYNAMICS</div>
+                        <div class="hw-node-name">Hydraulic Manifold &rarr; Dual Cylinders</div>
+                        <div class="hw-signal-type">Fluid Pressure (ISO VG 46 Anti-Wear Oil)</div>
+                        <div class="live-data-row" style="margin-top:6px;">Line Pressure: <span id="hw-hyd-pres" class="val-mono">185.0 bar</span></div>
+                    </div>
+
+                    <!-- Unit 5: LVDTs -> PLC ADC -->
+                    <div class="hw-signal-card">
+                        <div class="hw-bus-label">DISPLACEMENT FEEDBACK</div>
+                        <div class="hw-node-name">Magnetostrictive LVDTs &rarr; PLC &rarr; Jetson</div>
+                        <div class="hw-signal-type">Analog 4-20 mA Loop & CAN ID 0x18FEF200</div>
+                        <div class="live-data-row" style="margin-top:6px;">L Cyl: <span id="hw-lvdt-l" class="val-mono">220.0 mm</span> | R Cyl: <span id="hw-lvdt-r" class="val-mono">220.0 mm</span></div>
+                        <div class="live-data-row">Signal Loop: <span id="hw-lvdt-ma" class="val-mono">12.80 mA</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- SECTION 3: LIVE STREAMING CAN BUS CONSOLE -->
+            <div class="flow-card">
+                <div class="flow-card-header">
+                    <h3>3. LIVE CAN0 BUS TELEMETRY STREAM (SAE J1939 @ 250 kbps)</h3>
+                    <div>
+                        <button id="btn-pause-stream" class="tactical-btn" style="padding:4px 10px; font-size:0.75rem;">⏸ Pause Stream</button>
+                    </div>
+                </div>
+                <div id="live-can-console" class="terminal-log-box">Connecting to physical / virtual CAN0 interface...</div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Application Script Modules -->
+    <script src="js/environment.js"></script>
+    <script src="js/vehicle.js"></script>
+    <script src="js/sensors.js"></script>
+    <script src="js/mapping_popup.js"></script>
+    <script src="js/mind_map.js"></script>
+    <script src="js/navigation.js"></script>
+    <script src="js/hardware_monitor.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
