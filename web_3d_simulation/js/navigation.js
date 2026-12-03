@@ -1,20 +1,16 @@
 /**
  * Autonomous Underground Mining LHD Navigation & Real-Time Exploration Engine.
  *
- * Implements Virtual Dual-Header Reversal & Hierarchical Sub-Branch Exploration:
- * 1. Multi-Tier Tree Exploration:
- *    - Junction 1 -> Sub-Junction 1 -> Sub-Branch 1A (Dead-End Rockfall)
- *    - Reverses back to Sub-Junction 1 -> Explores Sub-Branch 1B (Dead-End Timber Barricade)
- *    - Reverses back to Junction 1 -> Prunes entire Branch 1 from memory
- *    - Advances through Main Crosscut -> Junction 2
- *    - Explores Sub-Branch 2A-1 (Bulkhead) & 2A-2 (Water Sump) -> Reverses out to Junction 2
- *    - Enters Coal Heading -> Discovers & Confirms Coal Seam (Optical Albedo Match)
- *    - Computes Shortest Return Route via SLAM Memory Graph
- *    - Hauls payload back to Dump Chute in reverse gear along the shortest path!
- * 2. Virtual Dual-Header Pure Pursuit:
- *    - In reverse (v < 0), rear axle is virtual front, lookahead vector guided, steering clamped to +/- 16 deg.
- * 3. Topological Memory & Pruning:
- *    - Dead-end branches marked rejected and locked out so they are never revisited.
+ * Implements Smooth Virtual Dual-Header Reversal & Hierarchical Sub-Branch Exploration:
+ * 1. Tangent-Filleted Corridor Generation:
+ *    - Straight sections remain exact centerline trajectories (zero spline bowing/oscillation).
+ *    - Junction turns use smooth circular/quadratic tangent fillets for collision-free swept paths.
+ * 2. Continuous Non-Snapping Transitions:
+ *    - Reversals clear past each junction/sub-junction onto the parent trunk until chassis alignment
+ *      naturally matches the trunk heading, eliminating all instantaneous thetaF/gamma snaps.
+ * 3. Virtual Dual-Header Pure Pursuit:
+ *    - In reverse (v < 0), exact rear-axle coordinates (rx, rz) act as virtual steering head.
+ *    - Fixed arc-length lookahead (1.4m reverse / 1.5m forward) prevents inside-corner clipping.
  */
 
 class RealTimeNavigationEngine {
@@ -57,7 +53,7 @@ class RealTimeNavigationEngine {
         this.activePathIdx = 0;
         this.isReversing = false;
 
-        // Dynamic 5m Lookahead Mesh & Explored Breadcrumbs
+        // Dynamic Lookahead Mesh & Explored Breadcrumbs
         this.createDynamicVisualizers();
 
         // Odometry
@@ -81,52 +77,131 @@ class RealTimeNavigationEngine {
     }
 
     initCorridors() {
-        // High-precision centerline corridors centered in 4.8m excavated roadways
-        this.corridorEntry = this.sampleSpline([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0], [14.0, 0.0]], 20);
+        // Exact centerlines matching 2.0m clear width rock ribs with smooth tangent fillets at turns
+        this.corridorEntry = this.sampleFilletedPath([[0.0, 0.0], [14.0, 0.0]], 2.0, 0.25);
 
-        // Branch 1 Trunk to Sub-Junction 1 at (21.0, 5.0)
-        this.corridorBranch1 = this.sampleSpline([[14.0, 0.0], [17.5, 2.5], [21.0, 5.0]], 20);
+        // Branch 1 Trunk: enters smoothly from Entry (8.0, 0) through J1 (14, 0) to Sub-J1 (22.0, 6.0)
+        this.corridorBranch1 = this.sampleFilletedPath([[8.0, 0.0], [14.0, 0.0], [22.0, 6.0]], 4.0, 0.25);
 
-        // Sub-Branch 1A (North to Rockfall at 26.5, 11.0)
-        this.corridor1A = this.sampleSpline([[21.0, 5.0], [23.5, 8.0], [26.0, 10.5]], 20);
+        // Sub-Branch 1A (North-East to Rockfall at 26.2, 12.3)
+        this.corridor1A = this.sampleFilletedPath([[16.4, 1.8], [22.0, 6.0], [26.0, 12.0]], 3.2, 0.25);
 
-        // Sub-Branch 1B (East to Barricade at 30.0, 6.2)
-        this.corridor1B = this.sampleSpline([[21.0, 5.0], [25.5, 5.8], [29.5, 6.2]], 20);
+        // Sub-Branch 1B (East to Barricade at 31.2, 6.82)
+        this.corridor1B = this.sampleFilletedPath([[18.4, 3.3], [22.0, 6.0], [31.0, 6.8]], 3.5, 0.25);
 
-        // Crosscut from J1 to J2
-        this.corridorCrosscut = this.sampleSpline([[14.0, 0.0], [20.0, 0.0], [26.0, 0.0], [32.0, 0.0]], 30);
+        // Crosscut from Entry/J1 through J2
+        this.corridorCrosscut = this.sampleFilletedPath([[10.5, 0.0], [32.0, 0.0]], 2.0, 0.25);
 
-        // Branch 2A Trunk to Sub-Junction 2 at (39.5, -5.0)
-        this.corridorBranch2A = this.sampleSpline([[32.0, 0.0], [36.0, -2.5], [39.5, -5.0]], 20);
+        // Branch 2A Trunk: enters smoothly from Crosscut (26.0, 0) through J2 (32, 0) to Sub-J2 (40.0, -6.0)
+        this.corridorBranch2A = this.sampleFilletedPath([[26.0, 0.0], [32.0, 0.0], [40.0, -6.0]], 4.0, 0.25);
 
-        // Sub-Branch 2A-1 (South to Bulkhead at 45.0, -10.5)
-        this.corridor2A1 = this.sampleSpline([[39.5, -5.0], [42.0, -7.8], [44.5, -10.2]], 20);
+        // Sub-Branch 2A-1 (South-East to Bulkhead at 44.7, -13.05)
+        this.corridor2A1 = this.sampleFilletedPath([[34.4, -1.8], [40.0, -6.0], [44.5, -12.75]], 3.2, 0.25);
 
-        // Sub-Branch 2A-2 (East to Sump at 48.0, -5.8)
-        this.corridor2A2 = this.sampleSpline([[39.5, -5.0], [43.5, -5.5], [47.5, -5.8]], 20);
+        // Sub-Branch 2A-2 (East to Sump at 49.2, -6.82)
+        this.corridor2A2 = this.sampleFilletedPath([[36.4, -3.3], [40.0, -6.0], [49.0, -6.8]], 3.5, 0.25);
 
-        // Coal Heading to Seam Face
-        this.corridorCoal = this.sampleSpline([[32.0, 0.0], [36.5, 1.5], [41.5, 3.0], [46.5, 4.2], [50.5, 4.8]], 30);
+        // Coal Heading from Crosscut (28.5, 0) through J2 (32, 0) to Coal Face (52.0, 6.0)
+        this.corridorCoal = this.sampleFilletedPath([[28.5, 0.0], [32.0, 0.0], [50.0, 5.4]], 5.5, 0.25);
 
-        // Optimal Shortest Return Route (Coal -> J2 -> J1 -> Chute)
-        this.corridorShortestReturn = this.sampleSpline([
-            [50.5, 4.8], [46.5, 4.2], [41.5, 3.0], [36.5, 1.5], [32.0, 0.0],
-            [24.0, 0.0], [14.0, 0.0], [7.0, 0.0], [0.0, 0.0]
-        ], 60);
+        // Optimal Shortest Return Route (Coal -> J2 -> J1 -> Chute, with portal tail for rear-axle lookahead)
+        this.corridorShortestReturn = this.sampleFilletedPath([[50.0, 5.4], [32.0, 0.0], [0.0, 0.0]], 6.0, 0.25);
+        this.corridorShortestReturnRev = this.sampleFilletedPath([[50.0, 5.4], [32.0, 0.0], [-2.8, 0.0]], 6.0, 0.25);
 
         this.setNavigationPath(this.corridorEntry, false);
     }
 
-    sampleSpline(pts2D, steps) {
-        const v3 = pts2D.map(p => new THREE.Vector3(p[0], 0, p[1]));
-        const curve = new THREE.CatmullRomCurve3(v3);
-        return curve.getPoints(steps);
+    /**
+     * Generates a uniformly sampled path with smooth quadratic tangent fillets at interior corners.
+     * Straight legs stay exactly on the geometric centerline (zero spline bowing).
+     */
+    sampleFilletedPath(pts2D, filletDist = 3.5, stepDist = 0.25) {
+        if (pts2D.length < 2) return pts2D.map(p => new THREE.Vector3(p[0], 0, p[1]));
+
+        const dense = [];
+        const pushSegment = (ax, az, bx, bz) => {
+            const len = Math.hypot(bx - ax, bz - az);
+            const n = Math.max(1, Math.ceil(len / stepDist));
+            for (let i = 0; i <= n; i++) {
+                if (dense.length > 0 && i === 0) continue;
+                const t = i / n;
+                dense.push(new THREE.Vector3(ax + (bx - ax) * t, 0, az + (bz - az) * t));
+            }
+        };
+
+        let curX = pts2D[0][0];
+        let curZ = pts2D[0][1];
+
+        for (let i = 1; i < pts2D.length - 1; i++) {
+            const ax = pts2D[i - 1][0], az = pts2D[i - 1][1];
+            const vx = pts2D[i][0], vz = pts2D[i][1];
+            const bx = pts2D[i + 1][0], bz = pts2D[i + 1][1];
+
+            const dIn = Math.hypot(vx - ax, vz - az);
+            const dOut = Math.hypot(bx - vx, bz - vz);
+            const trim = Math.min(filletDist, dIn * 0.45, dOut * 0.45);
+
+            const uInX = (vx - ax) / dIn, uInZ = (vz - az) / dIn;
+            const uOutX = (bx - vx) / dOut, uOutZ = (bz - vz) / dOut;
+
+            const pStartX = vx - uInX * trim, pStartZ = vz - uInZ * trim;
+            const pEndX = vx + uOutX * trim, pEndZ = vz + uOutZ * trim;
+
+            pushSegment(curX, curZ, pStartX, pStartZ);
+
+            // Quadratic Bezier fillet tangent to both corridors
+            const curveLen = Math.hypot(pEndX - pStartX, pEndZ - pStartZ) * 1.1;
+            const nArc = Math.max(8, Math.ceil(curveLen / stepDist));
+            for (let k = 1; k <= nArc; k++) {
+                const t = k / nArc;
+                const mt = 1 - t;
+                const qx = mt * mt * pStartX + 2 * mt * t * vx + t * t * pEndX;
+                const qz = mt * mt * pStartZ + 2 * mt * t * vz + t * t * pEndZ;
+                dense.push(new THREE.Vector3(qx, 0, qz));
+            }
+            curX = pEndX;
+            curZ = pEndZ;
+        }
+
+        const last = pts2D[pts2D.length - 1];
+        pushSegment(curX, curZ, last[0], last[1]);
+        return dense;
     }
 
     setNavigationPath(pathPoints, isReversing = false) {
         this.activePath = pathPoints;
-        this.activePathIdx = 0;
         this.isReversing = isReversing;
+
+        // Start tracking from the closest point to the controlling axle so path index never jumps
+        let refX = this.state.x;
+        let refZ = this.state.z;
+        if (isReversing) {
+            const rear = this.getRearAxlePose();
+            refX = rear.rx;
+            refZ = rear.rz;
+        }
+
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < pathPoints.length; i++) {
+            const d = Math.hypot(pathPoints[i].x - refX, pathPoints[i].z - refZ);
+            if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+            }
+        }
+        this.activePathIdx = bestIdx;
+    }
+
+    getRearAxlePose() {
+        const Lf = (this.vehicle && this.vehicle.config && (this.vehicle.config.Lf || this.vehicle.config.lF)) || 0.55;
+        const Lr = (this.vehicle && this.vehicle.config && (this.vehicle.config.Lr || this.vehicle.config.lR)) || 0.55;
+        const hx = this.state.x - Lf * Math.cos(this.state.thetaF);
+        const hz = this.state.z - Lf * Math.sin(this.state.thetaF);
+        const thetaR = this.state.thetaF - this.state.gamma;
+        const rx = hx - Lr * Math.cos(thetaR);
+        const rz = hz - Lr * Math.sin(thetaR);
+        return { rx, rz, thetaR };
     }
 
     createDynamicVisualizers() {
@@ -222,14 +297,14 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                if (this.state.x >= 13.8) {
+                if (this.state.x >= 11.2) {
                     if (!this.visitedBranches.has('BRANCH_1')) {
                         this.stage = 'EXPLORE_1_TRUNK';
                         this.decisionLog = 'JUNCTION 1 DETECTED -> ENTERING BRANCH 1 TRUNK';
                         this.setNavigationPath(this.corridorBranch1, false);
                     } else {
                         this.stage = 'CROSSCUT';
-                        this.decisionLog = 'JUNCTION 1: BRANCH 1 FULLY PRUNED -> ADVANCING MAIN CROSSCUT';
+                        this.decisionLog = 'JUNCTION 1: BRANCH 1 PRUNED -> ADVANCING MAIN CROSSCUT';
                         this.setNavigationPath(this.corridorCrosscut, false);
                     }
                 }
@@ -240,8 +315,8 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Reached Sub-Junction 1 at (21.0, 5.0)
-                if (this.state.x >= 20.2 || this.state.z >= 4.5) {
+                // Approaching Sub-Junction 1 turn fillet (~18.8, 3.6)
+                if (this.state.x >= 18.8) {
                     if (!this.visitedBranches.has('SUB_1A')) {
                         this.stage = 'EXPLORE_1A';
                         this.decisionLog = 'SUB-JUNCTION 1 DETECTED -> EXPLORING SUB-BRANCH 1A (NORTH)';
@@ -253,8 +328,7 @@ class RealTimeNavigationEngine {
                     } else {
                         this.stage = 'REVERT_1_FULL';
                         this.decisionLog = 'SUB-JUNCTION 1: ALL SUB-BRANCHES REJECTED -> REVERSING TO J1';
-                        const revTrunk = [...this.corridorBranch1].reverse();
-                        this.setNavigationPath(revTrunk, true);
+                        this.setNavigationPath([...this.corridorBranch1].reverse(), true);
                     }
                 }
                 break;
@@ -264,13 +338,11 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Sense Caved-In Rockfall Ahead
                 const dRock1A = Math.hypot(this.env.deadEnd1APos.x - this.state.x, this.env.deadEnd1APos.z - this.state.z);
-                if (dRock1A < 3.2 || this.state.z >= 10.0) {
+                if (dRock1A < 2.8 || this.state.z >= 10.2) {
                     this.stage = 'REVERT_1A';
                     this.decisionLog = 'DEAD-END 1A ROCKFALL SENSE -> REVERSING TO SUB-JUNCTION 1';
-                    const rev1A = [...this.corridor1A].reverse();
-                    this.setNavigationPath(rev1A, true);
+                    this.setNavigationPath([...this.corridor1A].reverse(), true);
                 }
                 break;
 
@@ -279,14 +351,11 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetReverseSpeed;
 
-                // Reached Sub-Junction 1 at (21.0, 5.0)
-                const dSubJ1 = Math.hypot(21.0 - this.state.x, 5.0 - this.state.z);
-                if (dSubJ1 < 1.3 || (this.state.x <= 21.2 && this.state.z <= 5.2)) {
-                    this.visitedBranches.add('SUB_1A'); // Prune Sub-Branch 1A!
+                // Reverse cleanly back past Sub-J1 onto Branch 1 Trunk (~19.0, 3.75) so chassis straightens naturally
+                if (this.state.x <= 19.2 && this.state.z <= 4.0) {
+                    this.visitedBranches.add('SUB_1A');
                     this.stage = 'EXPLORE_1B';
-                    this.decisionLog = 'SUB-J1 REACHED: 1A PRUNED -> DIVERGING INTO SUB-BRANCH 1B';
-                    this.state.thetaF = 0.25;
-                    this.state.gamma = 0.0;
+                    this.decisionLog = 'SUB-J1 CLEARED: 1A PRUNED -> DIVERGING INTO SUB-BRANCH 1B';
                     this.setNavigationPath(this.corridor1B, false);
                 }
                 break;
@@ -296,13 +365,13 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Sense Timber Barricade Ahead
                 const dBarricade1B = Math.hypot(this.env.deadEnd1BPos.x - this.state.x, this.env.deadEnd1BPos.z - this.state.z);
-                if (dBarricade1B < 3.2 || this.state.x >= 28.5) {
+                if (dBarricade1B < 2.6 || this.state.x >= 28.8) {
                     this.stage = 'REVERT_1_FULL';
                     this.decisionLog = 'DEAD-END 1B BARRICADE SENSE -> REVERSING ENTIRE BRANCH 1 TO J1';
                     const rev1B = [...this.corridor1B].reverse();
-                    const revTrunk1 = [...this.corridorBranch1].reverse();
+                    // Join seamlessly at Branch 1 trunk without duplicate backtracking loop
+                    const revTrunk1 = [...this.corridorBranch1].reverse().filter(p => p.x < 18.4);
                     this.setNavigationPath(rev1B.concat(revTrunk1), true);
                 }
                 break;
@@ -312,14 +381,12 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetReverseSpeed;
 
-                // Reached Junction 1!
-                if (this.state.x <= 14.5) {
+                // Reverse past Junction 1 onto straight Entry Drift (X <= 11.2) so heading naturally returns to ~0 deg
+                if (this.state.x <= 11.2) {
                     this.stage = 'CROSSCUT';
                     this.visitedBranches.add('SUB_1B');
-                    this.visitedBranches.add('BRANCH_1'); // Prune Branch 1 entirely!
-                    this.decisionLog = 'JUNCTION 1 REACHED -> BRANCH 1 PRUNED -> ADVANCING MAIN CROSSCUT';
-                    this.state.thetaF = 0.0;
-                    this.state.gamma = 0.0;
+                    this.visitedBranches.add('BRANCH_1');
+                    this.decisionLog = 'JUNCTION 1 CLEARED -> BRANCH 1 PRUNED -> ADVANCING MAIN CROSSCUT';
                     this.setNavigationPath(this.corridorCrosscut, false);
                 }
                 break;
@@ -329,15 +396,14 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Approaching Junction 2
-                if (this.state.x >= 31.8) {
+                if (this.state.x >= 29.0) {
                     if (!this.visitedBranches.has('BRANCH_2A')) {
                         this.stage = 'EXPLORE_2A_TRUNK';
                         this.decisionLog = 'JUNCTION 2 DETECTED -> ENTERING BRANCH 2A TRUNK (RIGHT)';
                         this.setNavigationPath(this.corridorBranch2A, false);
                     } else {
                         this.stage = 'EXPLORE_COAL';
-                        this.decisionLog = 'JUNCTION 2: BRANCH 2A FULLY PRUNED -> ENTERING COAL HEADING';
+                        this.decisionLog = 'JUNCTION 2: BRANCH 2A PRUNED -> ENTERING COAL HEADING';
                         this.setNavigationPath(this.corridorCoal, false);
                     }
                 }
@@ -348,8 +414,7 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Reached Sub-Junction 2 at (39.5, -5.0)
-                if (this.state.x >= 38.5 && this.state.z <= -4.2) {
+                if (this.state.x >= 36.8 && this.state.z <= -3.4) {
                     if (!this.visitedBranches.has('SUB_2A1')) {
                         this.stage = 'EXPLORE_2A1';
                         this.decisionLog = 'SUB-JUNCTION 2 -> EXPLORING SUB-BRANCH 2A-1 (SOUTH)';
@@ -361,8 +426,7 @@ class RealTimeNavigationEngine {
                     } else {
                         this.stage = 'REVERT_2A_FULL';
                         this.decisionLog = 'SUB-J2: ALL SUB-BRANCHES REJECTED -> REVERSING TO J2';
-                        const revTrunk2A = [...this.corridorBranch2A].reverse();
-                        this.setNavigationPath(revTrunk2A, true);
+                        this.setNavigationPath([...this.corridorBranch2A].reverse(), true);
                     }
                 }
                 break;
@@ -372,13 +436,11 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Sense Vent Bulkhead Ahead
                 const dBulkhead = Math.hypot(this.env.deadEnd2A1Pos.x - this.state.x, this.env.deadEnd2A1Pos.z - this.state.z);
-                if (dBulkhead < 3.2 || this.state.z <= -9.5) {
+                if (dBulkhead < 2.8 || this.state.z <= -10.4) {
                     this.stage = 'REVERT_2A1';
                     this.decisionLog = 'DEAD-END 2A-1 BULKHEAD SENSE -> REVERSING TO SUB-JUNCTION 2';
-                    const rev2A1 = [...this.corridor2A1].reverse();
-                    this.setNavigationPath(rev2A1, true);
+                    this.setNavigationPath([...this.corridor2A1].reverse(), true);
                 }
                 break;
 
@@ -387,13 +449,11 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetReverseSpeed;
 
-                const dSubJ2 = Math.hypot(39.5 - this.state.x, -5.0 - this.state.z);
-                if (dSubJ2 < 1.3 || (this.state.x <= 39.8 && this.state.z >= -5.2)) {
+                // Reverse past Sub-J2 onto Branch 2A Trunk so chassis aligns naturally
+                if (this.state.x <= 37.2 && this.state.z >= -4.0) {
                     this.visitedBranches.add('SUB_2A1');
                     this.stage = 'EXPLORE_2A2';
-                    this.decisionLog = 'SUB-J2 REACHED: 2A-1 PRUNED -> DIVERGING INTO SUB-BRANCH 2A-2';
-                    this.state.thetaF = -0.20;
-                    this.state.gamma = 0.0;
+                    this.decisionLog = 'SUB-J2 CLEARED: 2A-1 PRUNED -> DIVERGING INTO SUB-BRANCH 2A-2';
                     this.setNavigationPath(this.corridor2A2, false);
                 }
                 break;
@@ -403,13 +463,12 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetForwardSpeed;
 
-                // Sense Water Sump Ahead
                 const dSump = Math.hypot(this.env.deadEnd2A2Pos.x - this.state.x, this.env.deadEnd2A2Pos.z - this.state.z);
-                if (dSump < 3.2 || this.state.x >= 46.5) {
+                if (dSump < 2.6 || this.state.x >= 46.8) {
                     this.stage = 'REVERT_2A_FULL';
                     this.decisionLog = 'DEAD-END 2A-2 WATER SUMP SENSE -> REVERSING ENTIRE BRANCH 2A TO J2';
                     const rev2A2 = [...this.corridor2A2].reverse();
-                    const revTrunk2A = [...this.corridorBranch2A].reverse();
+                    const revTrunk2A = [...this.corridorBranch2A].reverse().filter(p => p.x < 36.4);
                     this.setNavigationPath(rev2A2.concat(revTrunk2A), true);
                 }
                 break;
@@ -419,13 +478,12 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetReverseSpeed;
 
-                if (this.state.x <= 32.5) {
+                // Reverse past Junction 2 onto straight Crosscut (X <= 29.2)
+                if (this.state.x <= 29.2) {
                     this.stage = 'EXPLORE_COAL';
                     this.visitedBranches.add('SUB_2A2');
-                    this.visitedBranches.add('BRANCH_2A'); // Prune Branch 2A entirely!
-                    this.decisionLog = 'JUNCTION 2 REACHED -> BRANCH 2A PRUNED -> ENTERING COAL HEADING';
-                    this.state.thetaF = 0.0;
-                    this.state.gamma = 0.0;
+                    this.visitedBranches.add('BRANCH_2A');
+                    this.decisionLog = 'JUNCTION 2 CLEARED -> BRANCH 2A PRUNED -> ENTERING COAL HEADING';
                     this.setNavigationPath(this.corridorCoal, false);
                 }
                 break;
@@ -436,12 +494,12 @@ class RealTimeNavigationEngine {
                 vCmd = this.targetForwardSpeed;
 
                 const dCoal = Math.hypot(this.env.coalFacePos.x - this.state.x, this.env.coalFacePos.z - this.state.z);
-                if (dCoal < 4.2 || this.state.x >= 49.5) {
+                if (dCoal < 3.4 || this.state.x >= 49.0) {
                     this.stage = 'LOADING_COAL';
                     this.decisionLog = 'BITUMINOUS COAL CONFIRMED (99.4%) -> SCOOPING PAYLOAD';
                     this.phaseTimer = 0.0;
                     vCmd = 0.0;
-                    this.shortestDistance = 51.5;
+                    this.shortestDistance = 52.8;
                     this.shortestPathCalculated = true;
 
                     if (this.shortestPathMesh) {
@@ -468,7 +526,7 @@ class RealTimeNavigationEngine {
                     this.stage = 'REV_HAUL_CHUTE';
                     this.decisionLog = 'COAL LOADED -> EXECUTING SHORTEST REVERSE HAULAGE TO CHUTE';
                     this.phaseTimer = 0.0;
-                    this.setNavigationPath(this.corridorShortestReturn, true);
+                    this.setNavigationPath(this.corridorShortestReturnRev, true);
                 }
                 return this.buildTelemetry(0.0, 0.0, 0.0, dt);
 
@@ -477,7 +535,7 @@ class RealTimeNavigationEngine {
                 this.bucketAction = 'TRAMMING';
                 vCmd = this.targetReverseSpeed;
 
-                if (this.state.x <= 0.2) {
+                if (this.state.x <= 0.25) {
                     this.stage = 'DUMPING_ORE';
                     this.decisionLog = 'DUMP CHUTE REACHED -> DISCHARGING ORE INTO PASS';
                     this.phaseTimer = 0.0;
@@ -503,81 +561,73 @@ class RealTimeNavigationEngine {
         }
 
         // =========================================================================
-        // VIRTUAL DUAL-HEADER PURE PURSUIT CONTROLLER
+        // VIRTUAL DUAL-HEADER PURE PURSUIT CONTROLLER (EXACT ARC-LENGTH LOOKAHEAD)
         // =========================================================================
-        let targetLookaheadX = this.state.x + 3.0;
-        let targetLookaheadZ = this.state.z;
+        let targetLookaheadX = this.state.x + 1.5 * Math.cos(this.state.thetaF);
+        let targetLookaheadZ = this.state.z + 1.5 * Math.sin(this.state.thetaF);
         let gammaDotCmd = 0.0;
         let crossTrackError = 0.0;
 
         if (this.activePath.length > 0) {
+            const refPose = this.isReversing ? this.getRearAxlePose() : { rx: this.state.x, rz: this.state.z };
+            const refX = refPose.rx;
+            const refZ = refPose.rz;
+
+            // Monotonic local search around activePathIdx (prevents snapping across branches)
+            let closestIdx = this.activePathIdx;
+            let minDist = Infinity;
+            const searchEnd = Math.min(this.activePath.length, this.activePathIdx + 16);
+            for (let i = this.activePathIdx; i < searchEnd; i++) {
+                const d = Math.hypot(this.activePath[i].x - refX, this.activePath[i].z - refZ);
+                if (d < minDist) {
+                    minDist = d;
+                    closestIdx = i;
+                }
+            }
+            this.activePathIdx = closestIdx;
+
+            // Pick target at fixed arc-length ahead along corridor
+            const lookaheadDist = this.isReversing ? 1.45 : 1.55;
+            let accum = 0.0;
+            let targetIdx = closestIdx;
+            while (targetIdx < this.activePath.length - 1 && accum < lookaheadDist) {
+                accum += Math.hypot(
+                    this.activePath[targetIdx + 1].x - this.activePath[targetIdx].x,
+                    this.activePath[targetIdx + 1].z - this.activePath[targetIdx].z
+                );
+                targetIdx++;
+            }
+
+            const closestWp = this.activePath[closestIdx];
+            const nextWp = this.activePath[Math.min(this.activePath.length - 1, closestIdx + 1)];
+            const segDx = nextWp.x - closestWp.x;
+            const segDz = nextWp.z - closestWp.z;
+            const segLen = Math.hypot(segDx, segDz);
+            if (segLen > 1e-5) {
+                // True signed perpendicular cross-track error relative to corridor centerline
+                crossTrackError = ((refX - closestWp.x) * (-segDz) + (refZ - closestWp.z) * segDx) / segLen;
+            }
+
+            const targetWp = this.activePath[targetIdx];
+            targetLookaheadX = targetWp.x;
+            targetLookaheadZ = targetWp.z;
+
+            const dx = targetWp.x - refX;
+            const dz = targetWp.z - refZ;
+            const targetAngle = Math.atan2(dz, dx);
+
             if (this.isReversing) {
-                // -------------------------------------------------------------
-                // REVERSE MODE: Virtual Tail-as-Head Transformation
-                // -------------------------------------------------------------
-                const thetaR = this.state.thetaF - this.state.gamma;
-                const rx = this.state.x - 1.1 * Math.cos(thetaR);
-                const rz = this.state.z - 1.1 * Math.sin(thetaR);
-                const thetaRev = (thetaR + Math.PI) % (2 * Math.PI);
+                // Virtual Dual-Header Steering (rear axle heading + PI as virtual forward vector)
+                const thetaRev = refPose.thetaR + Math.PI;
+                const headingError = Math.atan2(Math.sin(targetAngle - thetaRev), Math.cos(targetAngle - thetaRev));
 
-                let closestIdx = this.activePathIdx;
-                let minDist = Infinity;
-                for (let i = this.activePathIdx; i < Math.min(this.activePath.length, this.activePathIdx + 12); i++) {
-                    const d = Math.hypot(this.activePath[i].x - rx, this.activePath[i].z - rz);
-                    if (d < minDist) {
-                        minDist = d;
-                        closestIdx = i;
-                    }
-                }
-                this.activePathIdx = closestIdx;
-
-                const targetIdx = Math.min(this.activePath.length - 1, closestIdx + 3);
-                const targetWp = this.activePath[targetIdx];
-                targetLookaheadX = targetWp.x;
-                targetLookaheadZ = targetWp.z;
-
-                const dx = targetWp.x - rx;
-                const dz = targetWp.z - rz;
-                const targetAngle = Math.atan2(dz, dx);
-
-                let headingError = Math.atan2(Math.sin(targetAngle - thetaRev), Math.cos(targetAngle - thetaRev));
-                crossTrackError = THREE.MathUtils.clamp(rz - targetWp.z, -1.0, 1.0);
-
-                // Clamped to +/- 16 deg (0.28 rad) to eliminate jackknifing
-                const desiredGamma = THREE.MathUtils.clamp(-1.4 * headingError, -0.28, 0.28);
-                gammaDotCmd = 3.0 * (desiredGamma - this.state.gamma);
-                gammaDotCmd = THREE.MathUtils.clamp(gammaDotCmd, -0.5, 0.5);
-
+                // Max +/- 30 deg (0.52 rad) allows smooth tight junction backing without jackknifing
+                const desiredGamma = THREE.MathUtils.clamp(-1.9 * headingError, -0.52, 0.52);
+                gammaDotCmd = THREE.MathUtils.clamp(3.6 * (desiredGamma - this.state.gamma), -0.85, 0.85);
             } else {
-                // -------------------------------------------------------------
-                // FORWARD MODE: Front-Axle Pure Pursuit
-                // -------------------------------------------------------------
-                let closestIdx = this.activePathIdx;
-                let minDist = Infinity;
-                for (let i = this.activePathIdx; i < Math.min(this.activePath.length, this.activePathIdx + 12); i++) {
-                    const d = Math.hypot(this.activePath[i].x - this.state.x, this.activePath[i].z - this.state.z);
-                    if (d < minDist) {
-                        minDist = d;
-                        closestIdx = i;
-                    }
-                }
-                this.activePathIdx = closestIdx;
-
-                const targetIdx = Math.min(this.activePath.length - 1, closestIdx + 4);
-                const targetWp = this.activePath[targetIdx];
-                targetLookaheadX = targetWp.x;
-                targetLookaheadZ = targetWp.z;
-
-                const dx = targetWp.x - this.state.x;
-                const dz = targetWp.z - this.state.z;
-                const targetAngle = Math.atan2(dz, dx);
-
-                let headingError = Math.atan2(Math.sin(targetAngle - this.state.thetaF), Math.cos(targetAngle - this.state.thetaF));
-                crossTrackError = THREE.MathUtils.clamp(this.state.z - targetWp.z, -1.0, 1.0);
-
-                const desiredGamma = THREE.MathUtils.clamp(1.3 * headingError, -this.vehicle.config.gammaMax, this.vehicle.config.gammaMax);
-                gammaDotCmd = 3.2 * (desiredGamma - this.state.gamma);
-                gammaDotCmd = THREE.MathUtils.clamp(gammaDotCmd, -0.6, 0.6);
+                const headingError = Math.atan2(Math.sin(targetAngle - this.state.thetaF), Math.cos(targetAngle - this.state.thetaF));
+                const desiredGamma = THREE.MathUtils.clamp(1.8 * headingError, -this.vehicle.config.gammaMax, this.vehicle.config.gammaMax);
+                gammaDotCmd = THREE.MathUtils.clamp(3.6 * (desiredGamma - this.state.gamma), -0.85, 0.85);
             }
         }
 
@@ -602,12 +652,14 @@ class RealTimeNavigationEngine {
     }
 
     generateLocalPlannedHorizon(targetX, targetZ, isReversing) {
+        const startX = isReversing ? this.getRearAxlePose().rx : this.state.x;
+        const startZ = isReversing ? this.getRearAxlePose().rz : this.state.z;
         const pts = [];
         const numSteps = 8;
         for (let i = 0; i <= numSteps; i++) {
             const t = i / numSteps;
-            const px = THREE.MathUtils.lerp(this.state.x, targetX, t);
-            const pz = THREE.MathUtils.lerp(this.state.z, targetZ, t);
+            const px = THREE.MathUtils.lerp(startX, targetX, t);
+            const pz = THREE.MathUtils.lerp(startZ, targetZ, t);
             pts.push(new THREE.Vector3(px, 0.04, pz));
         }
         this.localPlannedHorizon = pts;
@@ -626,7 +678,7 @@ class RealTimeNavigationEngine {
             gDot = 0;
         }
 
-        const accel = 2.4;
+        const accel = 2.6;
         const speedErr = vCmd - this.state.speed;
         this.state.speed += THREE.MathUtils.clamp(speedErr, -accel * dt, accel * dt);
 

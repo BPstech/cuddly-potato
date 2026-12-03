@@ -19,14 +19,14 @@ class MindMapHUD {
         this.nodes = {
             'CHUTE':   { x: 0.0,  z: 0.0,   label: 'PORTAL (0m)', type: 'portal' },
             'J1':      { x: 14.0, z: 0.0,   label: 'J1',          type: 'junction' },
-            'SUB_J1':  { x: 21.0, z: 5.0,   label: 'SUB-J1',      type: 'sub_junction' },
-            'SUB_1A':  { x: 26.5, z: 11.0,  label: '1A ROCK',     type: 'dead_end' },
-            'SUB_1B':  { x: 30.0, z: 6.2,   label: '1B TIMBER',   type: 'dead_end' },
+            'SUB_J1':  { x: 22.0, z: 6.0,   label: 'SUB-J1',      type: 'sub_junction' },
+            'SUB_1A':  { x: 26.2, z: 12.3,  label: '1A ROCK',     type: 'dead_end' },
+            'SUB_1B':  { x: 31.2, z: 6.82,  label: '1B TIMBER',   type: 'dead_end' },
             'J2':      { x: 32.0, z: 0.0,   label: 'J2',          type: 'junction' },
-            'SUB_J2':  { x: 39.5, z: -5.0,  label: 'SUB-J2',      type: 'sub_junction' },
-            'SUB_2A1': { x: 45.0, z: -10.5, label: '2A-1 VENT',   type: 'dead_end' },
-            'SUB_2A2': { x: 48.0, z: -5.8,  label: '2A-2 SUMP',   type: 'dead_end' },
-            'COAL':    { x: 50.5, z: 4.8,   label: 'COAL SEAM',   type: 'goal' }
+            'SUB_J2':  { x: 40.0, z: -6.0,  label: 'SUB-J2',      type: 'sub_junction' },
+            'SUB_2A1': { x: 44.7, z: -13.05,label: '2A-1 VENT',   type: 'dead_end' },
+            'SUB_2A2': { x: 49.2, z: -6.82, label: '2A-2 SUMP',   type: 'dead_end' },
+            'COAL':    { x: 52.0, z: 6.0,   label: 'COAL SEAM',   type: 'goal' }
         };
 
         this.edges = [
